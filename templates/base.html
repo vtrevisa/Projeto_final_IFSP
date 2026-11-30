@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Eventos{% endblock %}</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 900px; margin: 1rem auto; padding: 0 1rem; }
+    nav { display: flex; gap: .75rem; align-items: center; padding-bottom: .75rem; border-bottom: 1px solid #ddd; }
+    nav .spacer { flex: 1; }
+    .msg { padding: .5rem .75rem; margin: .5rem 0; border-radius: 6px; }
+    .msg.success { background: #e6f7e6; }
+    .msg.info    { background: #e6f0ff; }
+    .msg.warning { background: #fff7e0; }
+    .msg.error   { background: #ffe6e6; }
+    .muted { color: #777; }
+    .card { border: 1px solid #ddd; padding: .75rem; border-radius: 8px; margin: .5rem 0; }
+  </style>
+</head>
+<body>
+  <nav>
+  {% if user.is_authenticated %}
+    <a href="{% url 'events:dashboard' %}">Meus eventos</a>
+    <span class="spacer"></span>
+    <span class="muted">{{ user.first_name }} ({{ user.email }})</span>
+    <form method="post" action="{% url 'accounts:logout' %}" style="display:inline; margin:0;">
+      {% csrf_token %}
+      <button type="submit">Sair</button>
+    </form>
+  {% else %}
+    <a href="{% url 'accounts:login' %}">Entrar</a>
+    <a href="{% url 'accounts:signup' %}">Cadastrar</a>
+  {% endif %}
+  </nav>
+  {% for m in messages %}<div class="msg {{ m.tags }}">{{ m }}</div>{% endfor %}
+  {% block content %}{% endblock %}
+</body>
+</html>

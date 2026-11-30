@@ -1,3 +1,124 @@
-from django.test import TestCase
+from django.contrib.auth import get_user_model
+from django.test import TestCase, override_settings
 
-# Create your tests here.
+
+@override_settings(DEBUG=False, ALLOWED_HOSTS=["testserver"])
+class MP6SmokeTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user(
+            email="teste@exemplo.com",
+            password="senhaSegura123",
+            first_name="Teste",
+        )
+
+    def test_home_redireciona_para_login(self):
+        r = self.client.get("/")
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("/conta/entrar/", r["Location"])
+
+    def test_pagina_de_login_carrega(self):
+        r = self.client.get("/conta/entrar/")
+        self.assertEqual(r.status_code, 200)
+
+    def test_login_credenciais_erradas(self):
+        r = self.client.post("/conta/entrar/", {
+            "email": "teste@exemplo.com",
+            "password": "errada",
+        })
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("inválidos", r.content.decode())
+
+    def test_login_correto_redireciona_para_home(self):
+        r = self.client.post("/conta/entrar/", {
+            "email": "teste@exemplo.com",
+            "password": "senhaSegura123",
+        })
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(r["Location"], "/")
+
+    def test_dashboard_logado_mostra_usuario(self):
+        self.client.login(email="teste@exemplo.com", password="senhaSegura123")
+        r = self.client.get("/")
+        self.assertEqual(r.status_code, 200)
+        html = r.content.decode()
+        self.assertIn("Meus eventos", html)
+        self.assertIn("teste@exemplo.com", html)
+
+    def test_404_customizado(self):
+        r = self.client.get("/url-que-nao-existe/")
+        self.assertEqual(r.status_code, 404)
+        self.assertIn("404", r.content.decode())
+
+    def test_403_customizado(self):
+        from django.views.defaults import permission_denied
+        from django.test import RequestFactory
+        rf = RequestFactory()
+        req = rf.get("/x/")
+        resp = permission_denied(req, Exception("negado"))
+        self.assertEqual(resp.status_code, 403)
+
+@override_settings(DEBUG=False, ALLOWED_HOSTS=["testserver"])
+class SignupTests(TestCase):
+    def test_signup_caminho_feliz_loga_e_redireciona(self):
+        r = self.client.post("/conta/cadastro/", {
+            "first_name": "Maria",
+            "email": "maria@exemplo.com",
+            "password1": "senhaSegura456",
+            "password2": "senhaSegura456",
+        })
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(r["Location"], "/")
+        self.assertTrue(get_user_model().objects.filter(email="maria@exemplo.com").exists())
+        r = self.client.get("/")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Maria", r.content.decode())
+
+    def test_signup_email_duplicado_nao_cria(self):
+        get_user_model().objects.create_user(
+            email="maria@exemplo.com", password="x", first_name="M",
+        )
+        r = self.client.post("/conta/cadastro/", {
+            "first_name": "Maria",
+            "email": "maria@exemplo.com",
+            "password1": "senhaSegura456",
+            "password2": "senhaSegura456",
+        })
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(
+            get_user_model().objects.filter(email="maria@exemplo.com").count(), 1,
+        )
+
+    def test_signup_senhas_diferentes_nao_cria(self):
+        r = self.client.post("/conta/cadastro/", {
+            "first_name": "Maria",
+            "email": "maria@exemplo.com",
+            "password1": "senhaSegura456",
+            "password2": "senhaDiferente789",
+        })
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(
+            get_user_model().objects.filter(email="maria@exemplo.com").exists(),
+        )
+
+
+@override_settings(DEBUG=False, ALLOWED_HOSTS=["testserver"])
+class LogoutTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user(
+            email="teste@exemplo.com", password="senhaSegura123", first_name="Teste",
+        )
+
+    def test_logout_por_post_funciona(self):
+        self.client.login(email="teste@exemplo.com", password="senhaSegura123")
+        r = self.client.post("/conta/sair/")
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("/conta/entrar/", r["Location"])
+        r = self.client.get("/")
+        self.assertEqual(r.status_code, 302)  # deslogado
+
+    def test_logout_por_get_nao_permitido(self):
+        self.client.login(email="teste@exemplo.com", password="senhaSegura123")
+        r = self.client.get("/conta/sair/")
+        self.assertEqual(r.status_code, 405)

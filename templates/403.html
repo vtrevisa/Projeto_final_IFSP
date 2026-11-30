@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Acesso negado{% endblock %}
+{% block content %}
+<h1>403 — Acesso negado</h1>
+<p>Você não tem permissão para acessar este recurso.</p>
+<p><a href="{% url 'events:dashboard' %}">Voltar</a></p>
+{% endblock %}

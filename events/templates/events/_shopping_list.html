@@ -1,0 +1,98 @@
+<div id="shopping-list" data-polling-enabled="{% if not is_read_only %}1{% else %}0{% endif %}">
+  <h2>Lista de compras</h2>
+
+  {% if can_manage_shopping %}
+    <form method="post" action="{% url 'events:shopping_create' event.code %}"
+          style="display:flex; flex-wrap:wrap; gap:.5rem; margin-bottom:1rem;">
+      {% csrf_token %}
+      <input type="text" name="name" placeholder="Nome" required style="flex:1; min-width:12rem;">
+      <input type="number" name="quantity" step="0.01" min="0.01" placeholder="Qtd" required style="width:6rem;">
+      <input type="text" name="unit" placeholder="Unidade (kg, un, L)" required style="width:8rem;">
+      <input type="text" name="description" placeholder="Descrição (opcional)" style="flex:2; min-width:12rem;">
+      <button type="submit">Adicionar item</button>
+    </form>
+  {% endif %}
+
+  {% if shopping_items %}
+    <ul style="list-style:none; padding:0;">
+      {% for item in shopping_items %}
+        <li class="card" data-item-id="{{ item.id }}"
+            data-state="{% if item.is_purchased %}purchased{% elif item.assigned_quantity > item.quantity %}over{% else %}pending{% endif %}">
+          <div>
+            <strong>{{ item.name }}</strong>
+            — {{ item.assigned_quantity }}/{{ item.quantity }} {{ item.unit }}
+            {% if item.is_purchased %}
+              <span class="muted">(comprado{% if item.purchased_by %} por {{ item.purchased_by.first_name }}{% endif %})</span>
+            {% endif %}
+          </div>
+          {% if item.description %}<div class="muted">{{ item.description }}</div>{% endif %}
+
+          {% with item.assignments.all as assigns %}
+            {% if assigns %}
+              <div class="muted" style="margin-top:.25rem;">
+                Responsáveis:
+                {% for a in assigns %}
+                  {{ a.user.first_name }} ({{ a.quantity }} {{ item.unit }})
+                  {% if can_manage_shopping %}
+                    <form method="post"
+                          action="{% url 'events:item_unassign_user' event.code item.id a.user.id %}"
+                          style="display:inline; margin:0;">
+                      {% csrf_token %}
+                      <button type="submit" title="Remover atribuição">×</button>
+                    </form>
+                  {% endif %}
+                  {% if not forloop.last %}, {% endif %}
+                {% endfor %}
+              </div>
+            {% endif %}
+          {% endwith %}
+
+          {% if not is_read_only %}
+            <form method="post" action="{% url 'events:item_assign' event.code item.id %}"
+                  style="display:flex; gap:.25rem; align-items:center; margin-top:.5rem;">
+              {% csrf_token %}
+              <button type="button" onclick="this.nextElementSibling.stepDown()">−</button>
+              <input type="number" name="quantity" step="0.01" min="0"
+                     value="{% if item.my_assignment %}{{ item.my_assignment.quantity }}{% else %}0{% endif %}"
+                     style="width:6rem;">
+              <button type="button" onclick="this.previousElementSibling.stepUp()">+</button>
+              <button type="submit">{% if item.my_assignment %}Atualizar{% else %}Atribuir{% endif %}</button>
+            </form>
+
+            {% if item.can_purchase_now %}
+              <form method="post"
+                    action="{% url 'events:item_purchase_toggle' event.code item.id %}"
+                    style="display:inline; margin:0;">
+                {% csrf_token %}
+                <button type="submit">{% if item.is_purchased %}Desmarcar{% else %}Marcar comprado{% endif %}</button>
+              </form>
+            {% endif %}
+          {% endif %}
+
+          {% if can_manage_shopping %}
+            <details style="margin-top:.5rem;">
+              <summary>Editar</summary>
+              <form method="post" action="{% url 'events:shopping_update' event.code item.id %}"
+                    style="display:flex; flex-wrap:wrap; gap:.5rem; margin-top:.5rem;">
+                {% csrf_token %}
+                <input type="text" name="name" value="{{ item.name }}" required>
+                <input type="number" name="quantity" step="0.01" min="0.01" value="{{ item.quantity }}" required style="width:6rem;">
+                <input type="text" name="unit" value="{{ item.unit }}" required style="width:8rem;">
+                <input type="text" name="description" value="{{ item.description }}" placeholder="Descrição">
+                <button type="submit">Salvar</button>
+              </form>
+              <form method="post" action="{% url 'events:shopping_delete' event.code item.id %}"
+                    onsubmit="return confirm('Excluir este item?');"
+                    style="margin-top:.5rem;">
+                {% csrf_token %}
+                <button type="submit">Excluir</button>
+              </form>
+            </details>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="muted">Nenhum item na lista ainda.</p>
+  {% endif %}
+</div>

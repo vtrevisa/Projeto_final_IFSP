@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Cancelar evento{% endblock %}
+{% block content %}
+<h1>Cancelar evento “{{ event.title }}”?</h1>
+<p>O evento ficará marcado como cancelado para todos e não poderá mais ser editado.</p>
+<form method="post">
+  {% csrf_token %}
+  <button type="submit">Sim, cancelar</button>
+  <a href="{% url 'events:detail' event.code %}">Voltar</a>
+</form>
+{% endblock %}

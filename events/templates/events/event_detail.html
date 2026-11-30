@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% block title %}{{ event.title }}{% endblock %}
+{% block content %}
+<h1>{{ event.title }}</h1>
+<p><strong>Quando:</strong> {{ event.starts_at|date:"d/m/Y H:i" }} (até 23:59 do dia)</p>
+<p><strong>Local:</strong> {{ event.location }}</p>
+<p><strong>Código:</strong> <code>{{ event.code }}</code></p>
+<p><strong>Status:</strong>
+  {% if event.is_cancelled %}Cancelado
+  {% elif event.is_finished %}Encerrado
+  {% else %}Ativo{% endif %}
+</p>
+
+{% if can_edit %}
+  <p>
+    <a href="{% url 'events:update' event.code %}">Editar</a> ·
+    <a href="{% url 'events:cancel' event.code %}">Cancelar evento</a>
+  </p>
+{% endif %}
+
+{% if can_change_presence or can_leave %}
+  <p>
+    {% if can_change_presence %}
+      <strong>Sua presença:</strong> {{ my_membership.get_attendance_display }} —
+      <form method="post" action="{% url 'events:presence' event.code %}" style="display:inline; margin:0;">
+        {% csrf_token %}
+        <input type="hidden" name="attendance" value="CONFIRMED">
+        <button type="submit" {% if my_membership.attendance == "CONFIRMED" %}disabled{% endif %}>Vou</button>
+      </form>
+      <form method="post" action="{% url 'events:presence' event.code %}" style="display:inline; margin:0;">
+        {% csrf_token %}
+        <input type="hidden" name="attendance" value="DECLINED">
+        <button type="submit" {% if my_membership.attendance == "DECLINED" %}disabled{% endif %}>Não vou</button>
+      </form>
+    {% endif %}
+    {% if can_leave %}
+      <form method="post" action="{% url 'events:leave' event.code %}" style="display:inline; margin:0 0 0 .5rem;">
+        {% csrf_token %}
+        <button type="submit">Sair do evento</button>
+      </form>
+    {% endif %}
+  </p>
+{% endif %}
+
+{% if can_invite %}
+  <h2>Convidar por email</h2>
+  <form method="post" action="{% url 'events:invite' event.code %}" style="display:flex; gap:.5rem; align-items:center;">
+    {% csrf_token %}
+    <input type="email" name="email" placeholder="email@exemplo.com" required>
+    <button type="submit">Convidar</button>
+  </form>
+{% endif %}
+
+<h2>Confirmados ({{ confirmed|length }})</h2>
+{% if confirmed %}
+  <ul>
+    {% for m in confirmed %}
+      <li>
+        {{ m.user.first_name }} ({{ m.user.email }})
+        {% if can_edit and m.role != "CREATOR" %}
+          <form method="post" action="{% url 'events:remove_guest' event.code m.user.id %}" style="display:inline; margin:0 0 0 .5rem;">
+            {% csrf_token %}
+            <button type="submit">Remover</button>
+          </form>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}<p class="muted">Ninguém confirmou ainda.</p>{% endif %}
+
+<h2>Pendentes ({{ pending|length }})</h2>
+{% if pending %}
+  <ul>
+    {% for m in pending %}
+      <li>
+        {{ m.user.first_name }} ({{ m.user.email }})
+        {% if can_edit %}
+          <form method="post" action="{% url 'events:remove_guest' event.code m.user.id %}" style="display:inline; margin:0 0 0 .5rem;">
+            {% csrf_token %}
+            <button type="submit">Remover</button>
+          </form>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}<p class="muted">Sem pendentes.</p>{% endif %}
+
+<h2>Recusados ({{ declined|length }})</h2>
+{% if declined %}
+  <ul>
+    {% for m in declined %}
+      <li>
+        {{ m.user.first_name }} ({{ m.user.email }})
+        {% if can_edit %}
+          <form method="post" action="{% url 'events:remove_guest' event.code m.user.id %}" style="display:inline; margin:0 0 0 .5rem;">
+            {% csrf_token %}
+            <button type="submit">Remover</button>
+          </form>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}<p class="muted">Sem recusados.</p>{% endif %}
+
+{% include "events/_shopping_list.html" %}
+
+{% if not is_read_only %}
+  <script>
+    (function () {
+      const url = "{% url 'events:shopping_partial' event.code %}";
+      let timer = null;
+
+      async function tick() {
+        const current = document.getElementById("shopping-list");
+        if (!current || current.dataset.pollingEnabled !== "1") {
+          clearInterval(timer);
+          return;
+        }
+        // Se o usuário está digitando/clicando dentro do bloco, não atrapalha
+        if (current.contains(document.activeElement)) {
+          return;
+        }
+        let res;
+        try {
+          res = await fetch(url, {
+            headers: { "X-Requested-With": "XMLHttpRequest" },
+            cache: "no-store",
+          });
+        } catch (_) {
+          return;
+        }
+        if (!res.ok) {
+          // 403/404: para de tentar (usuário saiu do evento, foi removido, etc.)
+          clearInterval(timer);
+          return;
+        }
+        const html = await res.text();
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        const fresh = doc.getElementById("shopping-list");
+        if (!fresh) {
+          clearInterval(timer);
+          return;
+        }
+        const currentNow = document.getElementById("shopping-list");
+        if (currentNow) currentNow.replaceWith(fresh);
+      }
+
+      timer = setInterval(tick, 5000);
+    })();
+  </script>
+{% endif %}
+
+<p><a href="{% url 'events:dashboard' %}">← Voltar</a></p>
+{% endblock %}

@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Meus eventos{% endblock %}
+{% block content %}
+<h1>Meus eventos</h1>
+
+{% if pending_notifications %}
+  <div style="border:1px solid #f0c040; background:#fff7e0; padding:.75rem; border-radius:8px; margin-bottom:1rem;">
+    <strong>Convites pendentes</strong>
+    {% for n in pending_notifications %}
+      <div style="display:flex; gap:.5rem; align-items:center; margin-top:.5rem; flex-wrap:wrap;">
+        <span>
+          <strong>{{ n.event.title }}</strong> — {{ n.event.starts_at|date:"d/m/Y H:i" }} — {{ n.event.location }}
+          <span class="muted">(por {{ n.event.creator.first_name }})</span>
+        </span>
+        <form method="post" action="{% url 'events:presence' n.event.code %}" style="display:inline; margin:0;">
+          {% csrf_token %}
+          <input type="hidden" name="attendance" value="CONFIRMED">
+          <button type="submit">Aceitar</button>
+        </form>
+        <form method="post" action="{% url 'events:presence' n.event.code %}" style="display:inline; margin:0;">
+          {% csrf_token %}
+          <input type="hidden" name="attendance" value="DECLINED">
+          <button type="submit">Recusar</button>
+        </form>
+      </div>
+    {% endfor %}
+  </div>
+{% endif %}
+
+<form method="post" action="{% url 'events:join_by_code' %}" style="display:flex; gap:.5rem; align-items:center; margin-bottom:1rem;">
+  {% csrf_token %}
+  <input type="text" name="code" maxlength="7" placeholder="Código do evento (ex.: ABC1D23)"
+         autocomplete="off" required style="text-transform:uppercase; padding:.35rem .5rem;">
+  <button type="submit">Entrar no evento</button>
+</form>
+
+<p><a href="{% url 'events:create' %}">+ Criar evento</a></p>
+
+{% if events %}
+  {% for e in events %}
+    <div class="card">
+      <a href="{% url 'events:detail' e.code %}"><strong>{{ e.title }}</strong></a>
+      {% if e.is_cancelled %}<span class="muted">(cancelado)</span>
+      {% elif e.is_finished %}<span class="muted">(encerrado)</span>{% endif %}
+      <div class="muted">{{ e.starts_at|date:"d/m/Y H:i" }} — {{ e.location }}</div>
+      <div class="muted">Código: <code>{{ e.code }}</code></div>
+    </div>
+  {% endfor %}
+{% else %}
+  <p class="muted">Você ainda não participa de nenhum evento.</p>
+{% endif %}
+
+{% if declined_events %}
+  <h2>Recusados</h2>
+  {% for e in declined_events %}
+    <div class="card">
+      <strong>{{ e.title }}</strong> <span class="muted">(recusado)</span>
+      <div class="muted">{{ e.starts_at|date:"d/m/Y H:i" }} — {{ e.location }}</div>
+      <form method="post" action="{% url 'events:presence' e.code %}" style="margin-top:.5rem; margin-bottom:0;">
+        {% csrf_token %}
+        <input type="hidden" name="attendance" value="CONFIRMED">
+        <button type="submit">Reentrar</button>
+      </form>
+    </div>
+  {% endfor %}
+{% endif %}
+{% endblock %}
