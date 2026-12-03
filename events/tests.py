@@ -1282,13 +1282,16 @@ class MuralModelTests(TestCase):
         self.assertIsNone(msg.edited_at)
 
     def test_autor_delete_vira_null_mas_author_name_persiste(self):
-        msg = MuralMessage.objects.create(
-            event=self.event, author=self.dono, content="oi",
+        autor = get_user_model().objects.create_user(
+            email="autor@exemplo.com", password="x", first_name="Autor"
         )
-        self.dono.delete()
+        msg = MuralMessage.objects.create(
+            event=self.event, author=autor, content="oi",
+        )
+        autor.delete()
         msg.refresh_from_db()
         self.assertIsNone(msg.author_id)
-        self.assertEqual(msg.author_name, "Dono")
+        self.assertEqual(msg.author_name, "Autor")
 
 
 class MuralCrudTests(TestCase):
