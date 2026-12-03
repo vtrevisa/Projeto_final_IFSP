@@ -183,3 +183,30 @@ class ItemAssignment(models.Model):
 
     def __str__(self):
         return f"{self.user} → {self.item}: {self.quantity}"
+
+class MuralMessage(models.Model):
+    event = models.ForeignKey(
+        Event, on_delete=models.CASCADE, related_name="mural_messages"
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="mural_messages",
+    )
+    author_name = models.CharField(max_length=150)
+    content = models.CharField(max_length=150)
+    created_at = models.DateTimeField(auto_now_add=True)
+    edited_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("created_at", "id")
+
+    def __str__(self):
+        return f"{self.author_name}: {self.content[:30]}"
+
+    def save(self, *args, **kwargs):
+        if not self.author_name and self.author_id:
+            self.author_name = self.author.first_name
+        super().save(*args, **kwargs)

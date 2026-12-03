@@ -103,6 +103,7 @@
 {% else %}<p class="muted">Sem recusados.</p>{% endif %}
 
 {% include "events/_shopping_list.html" %}
+{% include "events/_mural.html" %}
 
 {% if not is_read_only %}
   <script>
@@ -149,6 +150,39 @@
     })();
   </script>
 {% endif %}
+
+<script>
+  (function () {
+    const url = "{% url 'events:mural_partial' event.code %}";
+
+    async function tick() {
+      const current = document.getElementById("mural");
+      if (!current) return;
+      // Não atrapalha o usuário digitando/editando
+      if (current.contains(document.activeElement)) return;
+
+      let res;
+      try {
+        res = await fetch(url, {
+          headers: { "X-Requested-With": "XMLHttpRequest" },
+          cache: "no-store",
+        });
+      } catch (_) {
+        return;
+      }
+      if (!res.ok) return;
+
+      const html = await res.text();
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const fresh = doc.getElementById("mural");
+      if (!fresh) return;
+      const currentNow = document.getElementById("mural");
+      if (currentNow) currentNow.replaceWith(fresh);
+    }
+
+    setInterval(tick, 5000);
+  })();
+</script>
 
 <p><a href="{% url 'events:dashboard' %}">← Voltar</a></p>
 {% endblock %}

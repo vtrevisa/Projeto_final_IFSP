@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Excluir conta{% endblock %}
+{% block content %}
+<h1>Excluir conta permanentemente?</h1>
+<p>Esta ação <strong>não pode ser desfeita</strong>.</p>
+<ul>
+  <li>Sua conta (<strong>{{ user.email }}</strong>) será apagada.</li>
+  <li>Todos os <strong>eventos que você criou</strong> serão apagados, junto com as listas de compras, presenças e mural desses eventos.</li>
+  <li>Você será removido dos eventos em que era convidado, mas <strong>as mensagens que você deixou no mural de outros eventos permanecerão</strong> (sem o seu nome associado).</li>
+</ul>
+<form method="post" style="margin-top:1rem;">
+  {% csrf_token %}
+  <button type="submit">Sim, excluir permanentemente</button>
+  <a href="{% url 'events:dashboard' %}">Cancelar</a>
+</form>
+{% endblock %}

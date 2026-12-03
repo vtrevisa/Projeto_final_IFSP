@@ -1,0 +1,51 @@
+<div id="mural">
+  <h2>Mural</h2>
+
+  <form method="post" action="{% url 'events:mural_post' event.code %}"
+        style="display:flex; gap:.5rem; align-items:flex-start; margin-bottom:1rem;">
+    {% csrf_token %}
+    <textarea name="content" maxlength="150" rows="2" required
+              placeholder="Deixe uma mensagem (máx. 150 caracteres)"
+              style="flex:1;"></textarea>
+    <button type="submit">Publicar</button>
+  </form>
+
+  {% if mural_messages %}
+    <ul style="list-style:none; padding:0;">
+      {% for msg in mural_messages %}
+        <li class="card" data-msg-id="{{ msg.id }}">
+          <div>
+            <strong>{{ msg.author_name|default:"ex-participante" }}</strong>
+            <span class="muted">{{ msg.created_at|date:"d/m/Y H:i" }}</span>
+            {% if msg.edited_at %}
+              <span class="muted">(editada em {{ msg.edited_at|date:"d/m/Y H:i" }})</span>
+            {% endif %}
+          </div>
+          <div>{{ msg.content }}</div>
+          {% if msg.author_id == request.user.id %}
+            <details style="margin-top:.5rem;">
+              <summary>Editar</summary>
+              <form method="post"
+                    action="{% url 'events:mural_edit' event.code msg.id %}"
+                    style="margin-top:.5rem; display:flex; gap:.5rem; align-items:flex-start;">
+                {% csrf_token %}
+                <textarea name="content" maxlength="150" rows="2" required
+                          style="flex:1;">{{ msg.content }}</textarea>
+                <button type="submit">Salvar</button>
+              </form>
+              <form method="post"
+                    action="{% url 'events:mural_delete' event.code msg.id %}"
+                    onsubmit="return confirm('Excluir esta mensagem?');"
+                    style="margin-top:.5rem;">
+                {% csrf_token %}
+                <button type="submit">Excluir</button>
+              </form>
+            </details>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="muted">Sem mensagens ainda.</p>
+  {% endif %}
+</div>

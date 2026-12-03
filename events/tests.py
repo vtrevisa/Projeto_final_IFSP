@@ -1,7 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
 
-from django.conf import settings
 from django.urls import reverse
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError
@@ -10,10 +9,8 @@ from django.utils import timezone
 
 from .codegen import generate_code
 from .models import (
-    Event, ItemAssignment, Membership, Notification, ShoppingItem,
+    Event, ItemAssignment, Membership, MuralMessage, Notification, ShoppingItem,
 )
-
-
 
 class CodegenTests(TestCase):
     def test_formato_lllnlnn(self):
@@ -1253,3 +1250,319 @@ class ShoppingPartialTests(TestCase):
         body = r.content.decode()
         self.assertIn('id="shopping-list"', body)
         self.assertIn(reverse("events:shopping_partial", args=[self.event.code]), body)
+
+class MuralModelTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.dono = get_user_model().objects.create_user(
+            email="dono@exemplo.com", password="x", first_name="Dono"
+        )
+        cls.event = Event.objects.create(
+            title="Festa",
+            location="Salão",
+            starts_at=timezone.now() + timezone.timedelta(days=3),
+            creator=cls.dono,
+        )
+
+    def test_author_name_eh_snapshot(self):
+        msg = MuralMessage.objects.create(
+            event=self.event, author=self.dono, content="oi",
+        )
+        self.assertEqual(msg.author_name, "Dono")
+        # Muda o nome do usuário
+        self.dono.first_name = "NovoNome"
+        self.dono.save()
+        msg.refresh_from_db()
+        self.assertEqual(msg.author_name, "Dono")  # snapshot preservado
+
+    def test_edited_at_inicialmente_nulo(self):
+        msg = MuralMessage.objects.create(
+            event=self.event, author=self.dono, content="oi",
+        )
+        self.assertIsNone(msg.edited_at)
+
+    def test_autor_delete_vira_null_mas_author_name_persiste(self):
+        msg = MuralMessage.objects.create(
+            event=self.event, author=self.dono, content="oi",
+        )
+        self.dono.delete()
+        msg.refresh_from_db()
+        self.assertIsNone(msg.author_id)
+        self.assertEqual(msg.author_name, "Dono")
+
+
+class MuralCrudTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.dono = get_user_model().objects.create_user(
+            email="dono@exemplo.com", password="x", first_name="Dono"
+        )
+        cls.a = get_user_model().objects.create_user(
+            email="a@exemplo.com", password="x", first_name="A"
+        )
+        cls.b = get_user_model().objects.create_user(
+            email="b@exemplo.com", password="x", first_name="B"
+        )
+        cls.event = Event.objects.create(
+            title="Festa",
+            location="Salão",
+            starts_at=timezone.now() + timezone.timedelta(days=3),
+            creator=cls.dono,
+        )
+        for u, role in [
+            (cls.dono, Membership.Role.CREATOR),
+            (cls.a, Membership.Role.GUEST),
+            (cls.b, Membership.Role.GUEST),
+        ]:
+            Membership.objects.create(
+                event=cls.event, user=u, role=role,
+                attendance=Membership.Attendance.CONFIRMED,
+            )
+
+    def _post_url(self):
+        return reverse("events:mural_post", args=[self.event.code])
+
+    def test_guest_posta(self):
+        self.client.force_login(self.a)
+        r = self.client.post(self._post_url(), {"content": "Olá!"})
+        self.assertRedirects(r, reverse("events:detail", args=[self.event.code]))
+        msg = MuralMessage.objects.get(event=self.event)
+        self.assertEqual(msg.content, "Olá!")
+        self.assertEqual(msg.author, self.a)
+        self.assertEqual(msg.author_name, "A")
+
+    def test_conteudo_vazio_nao_posta(self):
+        self.client.force_login(self.a)
+        self.client.post(self._post_url(), {"content": "   "})
+        self.assertFalse(MuralMessage.objects.filter(event=self.event).exists())
+
+    def test_conteudo_maior_que_150_nao_posta(self):
+        self.client.force_login(self.a)
+        self.client.post(self._post_url(), {"content": "x" * 151})
+        self.assertFalse(MuralMessage.objects.filter(event=self.event).exists())
+
+    def test_nao_membro_403(self):
+        outsider = get_user_model().objects.create_user(
+            email="out@exemplo.com", password="x", first_name="Out"
+        )
+        self.client.force_login(outsider)
+        r = self.client.post(self._post_url(), {"content": "oi"})
+        self.assertEqual(r.status_code, 403)
+
+    def test_author_edita_a_propria(self):
+        msg = MuralMessage.objects.create(
+            event=self.event, author=self.a, author_name="A", content="antes",
+        )
+        self.client.force_login(self.a)
+        r = self.client.post(
+            reverse("events:mural_edit", args=[self.event.code, msg.id]),
+            {"content": "depois"},
+        )
+        self.assertRedirects(r, reverse("events:detail", args=[self.event.code]))
+        msg.refresh_from_db()
+        self.assertEqual(msg.content, "depois")
+        self.assertIsNotNone(msg.edited_at)
+
+    def test_nao_author_nao_edita(self):
+        msg = MuralMessage.objects.create(
+            event=self.event, author=self.a, author_name="A", content="antes",
+        )
+        self.client.force_login(self.b)
+        r = self.client.post(
+            reverse("events:mural_edit", args=[self.event.code, msg.id]),
+            {"content": "hack"},
+        )
+        self.assertEqual(r.status_code, 403)
+        msg.refresh_from_db()
+        self.assertEqual(msg.content, "antes")
+
+    def test_author_exclui_a_propria(self):
+        msg = MuralMessage.objects.create(
+            event=self.event, author=self.a, author_name="A", content="oi",
+        )
+        self.client.force_login(self.a)
+        r = self.client.post(
+            reverse("events:mural_delete", args=[self.event.code, msg.id])
+        )
+        self.assertRedirects(r, reverse("events:detail", args=[self.event.code]))
+        self.assertFalse(MuralMessage.objects.filter(id=msg.id).exists())
+
+    def test_nao_author_nao_exclui(self):
+        msg = MuralMessage.objects.create(
+            event=self.event, author=self.a, author_name="A", content="oi",
+        )
+        self.client.force_login(self.b)
+        r = self.client.post(
+            reverse("events:mural_delete", args=[self.event.code, msg.id])
+        )
+        self.assertEqual(r.status_code, 403)
+        self.assertTrue(MuralMessage.objects.filter(id=msg.id).exists())
+
+
+class MuralReadOnlyTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.dono = get_user_model().objects.create_user(
+            email="dono@exemplo.com", password="x", first_name="Dono"
+        )
+        cls.a = get_user_model().objects.create_user(
+            email="a@exemplo.com", password="x", first_name="A"
+        )
+        cls.event = Event.objects.create(
+            title="Festa",
+            location="Salão",
+            starts_at=timezone.now() + timezone.timedelta(days=3),
+            creator=cls.dono,
+        )
+        for u, role in [
+            (cls.dono, Membership.Role.CREATOR),
+            (cls.a, Membership.Role.GUEST),
+        ]:
+            Membership.objects.create(
+                event=cls.event, user=u, role=role,
+                attendance=Membership.Attendance.CONFIRMED,
+            )
+
+    def test_mural_funciona_em_cancelado(self):
+        self.event.status = Event.Status.CANCELLED
+        self.event.save()
+        self.client.force_login(self.a)
+        r = self.client.post(
+            reverse("events:mural_post", args=[self.event.code]),
+            {"content": "mural ainda vivo"},
+        )
+        self.assertRedirects(r, reverse("events:detail", args=[self.event.code]))
+        self.assertTrue(
+            MuralMessage.objects.filter(event=self.event, content="mural ainda vivo").exists()
+        )
+
+    def test_mural_funciona_em_encerrado(self):
+        self.event.starts_at = timezone.now() - timezone.timedelta(days=5)
+        self.event.save()
+        self.client.force_login(self.a)
+        r = self.client.post(
+            reverse("events:mural_post", args=[self.event.code]),
+            {"content": "mural pós-evento"},
+        )
+        self.assertRedirects(r, reverse("events:detail", args=[self.event.code]))
+        self.assertTrue(
+            MuralMessage.objects.filter(event=self.event, content="mural pós-evento").exists()
+        )
+
+    def test_edicao_funciona_em_read_only(self):
+        self.event.status = Event.Status.CANCELLED
+        self.event.save()
+        msg = MuralMessage.objects.create(
+            event=self.event, author=self.a, author_name="A", content="antes",
+        )
+        self.client.force_login(self.a)
+        r = self.client.post(
+            reverse("events:mural_edit", args=[self.event.code, msg.id]),
+            {"content": "depois"},
+        )
+        self.assertRedirects(r, reverse("events:detail", args=[self.event.code]))
+        msg.refresh_from_db()
+        self.assertEqual(msg.content, "depois")
+
+
+class MuralPartialTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.dono = get_user_model().objects.create_user(
+            email="dono@exemplo.com", password="x", first_name="Dono"
+        )
+        cls.a = get_user_model().objects.create_user(
+            email="a@exemplo.com", password="x", first_name="A"
+        )
+        cls.recusado = get_user_model().objects.create_user(
+            email="rec@exemplo.com", password="x", first_name="Rec"
+        )
+        cls.event = Event.objects.create(
+            title="Festa",
+            location="Salão",
+            starts_at=timezone.now() + timezone.timedelta(days=3),
+            creator=cls.dono,
+        )
+        for u, att in [
+            (cls.dono, Membership.Attendance.CONFIRMED),
+            (cls.a, Membership.Attendance.CONFIRMED),
+            (cls.recusado, Membership.Attendance.DECLINED),
+        ]:
+            Membership.objects.create(
+                event=cls.event, user=u,
+                role=Membership.Role.CREATOR if u == cls.dono else Membership.Role.GUEST,
+                attendance=att,
+            )
+        cls.msg = MuralMessage.objects.create(
+            event=cls.event, author=cls.a, author_name="A", content="oi",
+        )
+
+    def _url(self):
+        return reverse("events:mural_partial", args=[self.event.code])
+
+    def test_200_para_convidado(self):
+        self.client.force_login(self.a)
+        r = self.client.get(self._url())
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('id="mural"', r.content.decode())
+
+    def test_403_para_declined(self):
+        self.client.force_login(self.recusado)
+        r = self.client.get(self._url())
+        self.assertEqual(r.status_code, 403)
+
+    def test_403_para_nao_membro(self):
+        outsider = get_user_model().objects.create_user(
+            email="out@exemplo.com", password="x", first_name="Out"
+        )
+        self.client.force_login(outsider)
+        r = self.client.get(self._url())
+        self.assertEqual(r.status_code, 403)
+
+    def test_404_para_codigo_inexistente(self):
+        self.client.force_login(self.dono)
+        r = self.client.get(reverse("events:mural_partial", args=["ZZZ9Z99"]))
+        self.assertEqual(r.status_code, 404)
+
+    def test_cache_control_no_store(self):
+        self.client.force_login(self.a)
+        r = self.client.get(self._url())
+        self.assertIn("no-store", r["Cache-Control"])
+
+    def test_nao_e_pagina_completa(self):
+        self.client.force_login(self.a)
+        r = self.client.get(self._url())
+        body = r.content.decode()
+        self.assertNotIn("<html", body)
+        self.assertNotIn("<body", body)
+
+    def test_partial_mostra_msg(self):
+        self.client.force_login(self.a)
+        r = self.client.get(self._url())
+        self.assertIn("oi", r.content.decode())
+
+    def test_partial_mostra_form_de_post(self):
+        self.client.force_login(self.a)
+        r = self.client.get(self._url())
+        self.assertIn("Publicar", r.content.decode())
+
+    def test_partial_em_read_only_ainda_mostra_form(self):
+        self.event.status = Event.Status.CANCELLED
+        self.event.save()
+        self.client.force_login(self.a)
+        r = self.client.get(self._url())
+        self.assertIn("Publicar", r.content.decode())
+
+    def test_partial_mostra_editar_so_pro_autor(self):
+        # A é o autor
+        self.client.force_login(self.a)
+        r = self.client.get(self._url())
+        self.assertIn("Editar", r.content.decode())
+
+    def test_partial_nao_mostra_editar_pra_outro(self):
+        # Dono não é autor
+        self.client.force_login(self.dono)
+        r = self.client.get(self._url())
+        body = r.content.decode()
+        # "Editar" não aparece porque dono não é autor
+        self.assertNotIn(">Editar<", body)

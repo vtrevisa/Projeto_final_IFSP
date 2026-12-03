@@ -1,5 +1,6 @@
 from django.contrib import messages
-from django.contrib.auth import login
+from django.contrib.auth import login, logout
+from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
 
 from .forms import SignUpForm
@@ -18,3 +19,12 @@ def signup(request):
     else:
         form = SignUpForm()
     return render(request, "accounts/signup.html", {"form": form})
+
+@login_required
+def delete_account(request):
+    if request.method == "POST":
+        user = request.user
+        logout(request)
+        user.delete()
+        return redirect("accounts:login")
+    return render(request, "accounts/delete_confirm.html")

@@ -1,5 +1,9 @@
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
+from datetime import timedelta
+from decimal import Decimal
+
+from django.utils import timezone
 
 
 @override_settings(DEBUG=False, ALLOWED_HOSTS=["testserver"])
@@ -122,3 +126,82 @@ class LogoutTests(TestCase):
         self.client.login(email="teste@exemplo.com", password="senhaSegura123")
         r = self.client.get("/conta/sair/")
         self.assertEqual(r.status_code, 405)
+
+@override_settings(DEBUG=False, ALLOWED_HOSTS=["testserver"])
+class DeleteAccountTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user(
+            email="user@exemplo.com",
+            password="senhaSegura123",
+            first_name="User",
+        )
+
+    def _url(self):
+        from django.urls import reverse
+        return reverse("accounts:delete_account")
+
+    def test_sem_login_redireciona(self):
+        r = self.client.get(self._url())
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("/conta/entrar/", r["Location"])
+
+    def test_get_mostra_template(self):
+        self.client.login(email="user@exemplo.com", password="senhaSegura123")
+        r = self.client.get(self._url())
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("Excluir", r.content.decode())
+
+    def test_post_apaga_user(self):
+        self.client.login(email="user@exemplo.com", password="senhaSegura123")
+        r = self.client.post(self._url())
+        self.assertRedirects(r, self._url().replace("/excluir/", "/entrar/"))
+        self.assertFalse(
+            get_user_model().objects.filter(email="user@exemplo.com").exists()
+        )
+
+    def test_post_apaga_eventos_criados_em_cascata(self):
+        from events.models import Event, MuralMessage, ShoppingItem
+
+        event = Event.objects.create(
+            title="X", location="Y",
+            starts_at=timezone.now() + timedelta(days=1),
+            creator=self.user,
+        )
+        ShoppingItem.objects.create(
+            event=event, created_by=self.user,
+            name="Z", quantity=Decimal("1"), unit="un",
+        )
+        MuralMessage.objects.create(
+            event=event, author=self.user, author_name="User", content="oi",
+        )
+
+        self.client.login(email="user@exemplo.com", password="senhaSegura123")
+        self.client.post(self._url())
+
+        self.assertFalse(Event.objects.filter(id=event.id).exists())
+        self.assertFalse(ShoppingItem.objects.filter(event_id=event.id).exists())
+        self.assertFalse(MuralMessage.objects.filter(event_id=event.id).exists())
+
+    def test_mensagem_em_evento_de_outro_sobrevive_com_author_null(self):
+        from events.models import Event, MuralMessage
+
+        outro = get_user_model().objects.create_user(
+            email="outro@exemplo.com", password="x", first_name="Outro",
+        )
+        event = Event.objects.create(
+            title="X", location="Y",
+            starts_at=timezone.now() + timedelta(days=1),
+            creator=outro,
+        )
+        msg = MuralMessage.objects.create(
+            event=event, author=self.user, author_name="User", content="oi",
+        )
+
+        self.client.login(email="user@exemplo.com", password="senhaSegura123")
+        self.client.post(self._url())
+
+        msg.refresh_from_db()
+        self.assertIsNone(msg.author_id)
+        self.assertEqual(msg.author_name, "User")
+        self.assertTrue(Event.objects.filter(id=event.id).exists())

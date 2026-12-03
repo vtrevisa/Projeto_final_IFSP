@@ -1,6 +1,8 @@
 from django.contrib import admin
 
-from .models import Event, Membership, Notification, ShoppingItem, ItemAssignment
+from .models import (
+    Event, Membership, Notification, ShoppingItem, ItemAssignment, MuralMessage,
+)
 
 
 
@@ -34,3 +36,9 @@ class ShoppingItemAdmin(admin.ModelAdmin):
 class ItemAssignmentAdmin(admin.ModelAdmin):
     list_display = ("item", "user", "quantity")
     search_fields = ("item__name", "user__email")
+
+@admin.register(MuralMessage)
+class MuralMessageAdmin(admin.ModelAdmin):
+    list_display = ("event", "author_name", "created_at", "edited_at")
+    search_fields = ("content", "author_name", "event__code")
+    readonly_fields = ("author_name", "created_at")

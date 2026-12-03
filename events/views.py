@@ -11,8 +11,12 @@ from django.utils import timezone
 from django.views import View
 from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
-from .forms import EventForm, InviteForm, JoinByCodeForm, ShoppingItemForm
-from .models import Event, ItemAssignment, Membership, Notification, ShoppingItem
+from .forms import (
+    EventForm, InviteForm, JoinByCodeForm, MuralMessageForm, ShoppingItemForm,
+)
+from .models import (
+    Event, ItemAssignment, Membership, MuralMessage, Notification, ShoppingItem,
+)
 from .perms import can_edit_event, can_view_event, is_creator
 
 
@@ -118,6 +122,7 @@ class EventDetailView(LoginRequiredMixin, DetailView):
         ctx["declined"] = memberships.filter(attendance=Membership.Attendance.DECLINED)
 
         ctx.update(_build_shopping_context(self.request.user, self.object))
+        ctx.update(_build_mural_context(self.object))
         return ctx
 
 
@@ -506,5 +511,82 @@ class ShoppingPartialView(LoginRequiredMixin, View):
             raise PermissionDenied
         ctx = _build_shopping_context(request.user, event)
         response = render(request, "events/_shopping_list.html", ctx)
+        response["Cache-Control"] = "no-store"
+        return response
+
+def _build_mural_context(event):
+    return {
+        "event": event,
+        "mural_messages": event.mural_messages.select_related("author"),
+    }
+
+
+class MuralPostView(LoginRequiredMixin, View):
+    def post(self, request, code):
+        event = _get_event_by_code(code)
+        if not can_view_event(request.user, event):
+            raise PermissionDenied
+
+        # Mural é writable mesmo em read_only (regra 5.5).
+        form = MuralMessageForm(request.POST)
+        if not form.is_valid():
+            messages.error(request, "Mensagem inválida (máximo 150 caracteres).")
+            return redirect("events:detail", code=event.code)
+
+        MuralMessage.objects.create(
+            event=event,
+            author=request.user,
+            author_name=request.user.first_name,
+            content=form.cleaned_data["content"],
+        )
+        messages.success(request, "Mensagem publicada.")
+        return redirect("events:detail", code=event.code)
+
+
+class MuralEditView(LoginRequiredMixin, View):
+    def post(self, request, code, msg_id):
+        event = _get_event_by_code(code)
+        if not can_view_event(request.user, event):
+            raise PermissionDenied
+
+        msg = get_object_or_404(MuralMessage, id=msg_id, event=event)
+        if msg.author_id != request.user.id:
+            raise PermissionDenied
+
+        form = MuralMessageForm(request.POST)
+        if not form.is_valid():
+            messages.error(request, "Mensagem inválida.")
+            return redirect("events:detail", code=event.code)
+
+        msg.content = form.cleaned_data["content"]
+        msg.edited_at = timezone.now()
+        msg.save(update_fields=["content", "edited_at"])
+        messages.success(request, "Mensagem atualizada.")
+        return redirect("events:detail", code=event.code)
+
+
+class MuralDeleteView(LoginRequiredMixin, View):
+    def post(self, request, code, msg_id):
+        event = _get_event_by_code(code)
+        if not can_view_event(request.user, event):
+            raise PermissionDenied
+
+        msg = get_object_or_404(MuralMessage, id=msg_id, event=event)
+        if msg.author_id != request.user.id:
+            raise PermissionDenied
+
+        msg.delete()
+        messages.info(request, "Mensagem excluída.")
+        return redirect("events:detail", code=event.code)
+
+
+class MuralPartialView(LoginRequiredMixin, View):
+    def get(self, request, code):
+        event = _get_event_by_code(code)
+        if not can_view_event(request.user, event):
+            raise PermissionDenied
+
+        ctx = _build_mural_context(event)
+        response = render(request, "events/_mural.html", ctx)
         response["Cache-Control"] = "no-store"
         return response

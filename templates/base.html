@@ -15,6 +15,8 @@
     .msg.error   { background: #ffe6e6; }
     .muted { color: #777; }
     .card { border: 1px solid #ddd; padding: .75rem; border-radius: 8px; margin: .5rem 0; }
+    .card[data-state="over"]      { background: #fff4e0; border-color: #f0a040; }
+    .card[data-state="purchased"] { opacity: .65; }
   </style>
 </head>
 <body>
@@ -27,6 +29,7 @@
       {% csrf_token %}
       <button type="submit">Sair</button>
     </form>
+    <a href="{% url 'accounts:delete_account' %}" class="muted" style="font-size:.85em; margin-left:.5rem;">Excluir conta</a>
   {% else %}
     <a href="{% url 'accounts:login' %}">Entrar</a>
     <a href="{% url 'accounts:signup' %}">Cadastrar</a>

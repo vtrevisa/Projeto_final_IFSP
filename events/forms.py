@@ -69,3 +69,15 @@ class ShoppingItemForm(forms.Form):
         label="Quantidade",
     )
     unit = forms.CharField(max_length=30, label="Unidade (ex.: kg, un, L)")
+
+class MuralMessageForm(forms.Form):
+    content = forms.CharField(
+        max_length=150,
+        widget=forms.Textarea(attrs={"rows": 2, "maxlength": "150"}),
+    )
+
+    def clean_content(self):
+        content = self.cleaned_data["content"].strip()
+        if not content:
+            raise forms.ValidationError("A mensagem não pode ficar vazia.")
+        return content

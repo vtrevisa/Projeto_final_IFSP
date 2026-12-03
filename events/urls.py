@@ -55,4 +55,24 @@ urlpatterns = [
         views.ShoppingPartialView.as_view(),
         name="shopping_partial",
     ),
+    path(
+        "evento/<str:code>/mural/",
+        views.MuralPostView.as_view(),
+        name="mural_post",
+    ),
+    path(
+        "evento/<str:code>/mural/<int:msg_id>/editar/",
+        views.MuralEditView.as_view(),
+        name="mural_edit",
+    ),
+    path(
+        "evento/<str:code>/mural/<int:msg_id>/excluir/",
+        views.MuralDeleteView.as_view(),
+        name="mural_delete",
+    ),
+    path(
+        "evento/<str:code>/mural/partial/",
+        views.MuralPartialView.as_view(),
+        name="mural_partial",
+    ),
 ]

@@ -18,4 +18,5 @@ urlpatterns = [
         name="login",
     ),
     path("sair/", auth_views.LogoutView.as_view(), name="logout"),
+    path("excluir/", views.delete_account, name="delete_account"),
 ]
