@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Não encontrado{% endblock %}
 {% block content %}
-<h1>404 — Página não encontrada</h1>
-<p>O endereço acessado não existe.</p>
-<p><a href="{% url 'events:dashboard' %}">Voltar</a></p>
+<div class="auth-card auth-center">
+  <h1>404 — Página não encontrada</h1>
+  <p class="muted">O endereço acessado não existe.</p>
+  <a href="{% url 'events:dashboard' %}" class="btn">Voltar ao início</a>
+</div>
 {% endblock %}
